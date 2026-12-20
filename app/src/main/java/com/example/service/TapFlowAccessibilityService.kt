@@ -2,7 +2,11 @@ package com.example.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +15,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 class TapFlowAccessibilityService : AccessibilityService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -26,7 +32,7 @@ class TapFlowAccessibilityService : AccessibilityService() {
         // No continuous feedback loop to interrupt.
     }
 
-    override fun onUnbind(intent: android.content.Intent?): Boolean {
+    override fun onUnbind(intent: Intent?): Boolean {
         _isConnected.value = false
         if (instance === this) {
             instance = null
@@ -45,17 +51,16 @@ class TapFlowAccessibilityService : AccessibilityService() {
     /**
      * Dispatches a real OS-level tap at screen pixel coordinates (x, y).
      */
-    suspend fun performTap(x: Float, y: Float, durationMs: Long = 55L): Boolean {
+    suspend fun performTap(x: Float, y: Float, durationMs: Long = 65L): Boolean {
         val safeX = x.coerceAtLeast(1f)
         val safeY = y.coerceAtLeast(1f)
         val path = Path().apply {
             moveTo(safeX, safeY)
-            lineTo(safeX + 0.5f, safeY + 0.5f)
         }
         val stroke = GestureDescription.StrokeDescription(
             path,
             0L,
-            durationMs.coerceIn(20L, 2_000L)
+            durationMs.coerceIn(50L, 2_000L)
         )
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return dispatchAndAwait(gesture)
@@ -77,7 +82,7 @@ class TapFlowAccessibilityService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(
             path,
             0L,
-            durationMs.coerceIn(60L, 4_000L)
+            durationMs.coerceIn(80L, 4_000L)
         )
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return dispatchAndAwait(gesture)
@@ -93,18 +98,22 @@ class TapFlowAccessibilityService : AccessibilityService() {
                     }
 
                     override fun onCancelled(gestureDescription: GestureDescription?) {
+                        Log.w(TAG, "dispatchGesture cancelled by system")
                         if (cont.isActive) cont.resume(false)
                     }
                 },
-                null
+                mainHandler
             )
-            if (!dispatched && cont.isActive) {
-                cont.resume(false)
+            if (!dispatched) {
+                Log.w(TAG, "dispatchGesture returned false")
+                if (cont.isActive) cont.resume(false)
             }
         }
     }
 
     companion object {
+        private const val TAG = "TapFlowA11y"
+
         @Volatile
         var instance: TapFlowAccessibilityService? = null
             private set

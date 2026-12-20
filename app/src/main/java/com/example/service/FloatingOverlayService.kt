@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.util.TypedValue
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -25,6 +27,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.TapFlowDatabase
@@ -55,6 +59,8 @@ class FloatingOverlayService : Service() {
     private lateinit var controlBarParams: WindowManager.LayoutParams
     private var pathLineView: OverlayPathLineView? = null
     private var recordCaptureView: OverlayRecordCaptureView? = null
+    private var recordCaptureParams: WindowManager.LayoutParams? = null
+    private var isCaptureAttached = false
     private var configPopupView: View? = null
     private var statusBadgeView: TextView? = null
 
@@ -135,6 +141,21 @@ class FloatingOverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshScreenSize()
+        if (::controlBarParams.isInitialized) {
+            controlBarParams.x = controlBarParams.x.coerceIn(0, (screenW - dp(60)).coerceAtLeast(0))
+            controlBarParams.y = controlBarParams.y.coerceIn(0, (screenH - dp(120)).coerceAtLeast(0))
+            controlBarView?.let { bar ->
+                if (bar.isAttachedToWindow) {
+                    runCatching { windowManager.updateViewLayout(bar, controlBarParams) }
+                }
+            }
+        }
+        pathLineView?.invalidate()
+    }
 
     private fun refreshScreenSize() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -674,18 +695,43 @@ class FloatingOverlayService : Service() {
         rebuildTargetHandles()
     }
 
-    // --- RECORD OVER OTHER APPS (WITH REAL PASS-THROUGH!) ---
+    // --- RECORD OVER OTHER APPS (TRUE WINDOW DETACH PASS-THROUGH!) ---
 
-    private fun setRecordCaptureTouchable(touchable: Boolean) {
-        val view = recordCaptureView ?: return
-        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.flags = if (touchable) {
-            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        } else {
-            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    private suspend fun awaitNextFrame() {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val callback = Choreographer.FrameCallback {
+                if (cont.isActive) cont.resume(Unit)
+            }
+            Choreographer.getInstance().postFrameCallback(callback)
+            cont.invokeOnCancellation {
+                Choreographer.getInstance().removeFrameCallback(callback)
+            }
         }
-        view.isForwarding = !touchable
-        runCatching { windowManager.updateViewLayout(view, lp) }
+    }
+
+    private fun attachRecordCapture() {
+        val view = recordCaptureView ?: return
+        val params = recordCaptureParams ?: return
+        if (isCaptureAttached) return
+        view.isForwarding = false
+        runCatching {
+            windowManager.addView(view, params)
+            isCaptureAttached = true
+        }
+        // Always keep floating control bar on top so Stop Recording & Collapse stay clickable
+        bringsControlBarToFront()
+    }
+
+    private fun detachRecordCapture() {
+        val view = recordCaptureView ?: return
+        if (!isCaptureAttached) return
+        view.isForwarding = true
+        runCatching {
+            windowManager.removeViewImmediate(view)
+        }.onFailure {
+            runCatching { windowManager.removeView(view) }
+        }
+        isCaptureAttached = false
     }
 
     private fun startFloatingRecording() {
@@ -694,7 +740,7 @@ class FloatingOverlayService : Service() {
         if (accService == null) {
             Toast.makeText(
                 this,
-                "Bật Dịch vụ Trợ năng TapFlow để thao tác xuyên qua màn hình khi ghi!",
+                "Dịch vụ Trợ năng TapFlow chưa kết nối! Hãy tắt rồi bật lại trong Cài đặt để bấm xuyên qua game.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -703,11 +749,15 @@ class FloatingOverlayService : Service() {
         currentMode = AutomationMode.RECORD
         overlaySteps.clear()
         rebuildTargetHandles()
+        pathLineView?.visibility = View.GONE
         updateControlBarUi()
-        showStatusBadge("● ĐANG GHI (0) — Thao tác bình thường", "#EA580C")
+        showStatusBadge(
+            if (accService != null) "● ĐANG GHI (0) — Thao tác bình thường" else "⚠ BẬT TRỢ NĂNG ĐỂ BẤM XUYÊN",
+            if (accService != null) "#EA580C" else "#DC2626"
+        )
 
         val capture = OverlayRecordCaptureView(this) { isSwipe, sx, sy, ex, ey, durationMs, delayFromPrev, rawPath ->
-            if (isForwardingGesture) return@OverlayRecordCaptureView
+            if (isForwardingGesture || !isRecording) return@OverlayRecordCaptureView
 
             if (overlaySteps.isNotEmpty()) {
                 overlaySteps.last().delayAfterMs = delayFromPrev
@@ -725,30 +775,64 @@ class FloatingOverlayService : Service() {
                     rawPath = rawPath
                 )
             )
-            statusBadgeView?.text = "● ĐANG GHI (${overlaySteps.size}) — Thao tác bình thường"
+            val count = overlaySteps.size
 
-            // Immediately forward the user's real touch/swipe through to the underlying app!
             val liveService = TapFlowAccessibilityService.instance
-            if (liveService != null) {
-                forwardJob?.cancel()
-                forwardJob = serviceScope.launch {
-                    isForwardingGesture = true
-                    setRecordCaptureTouchable(false)
-                    try {
-                        // Give WindowManager a frame to drop touch interception so dispatchGesture hits the app underneath
-                        delay(28L)
-                        if (isSwipe) {
+            if (liveService == null) {
+                statusBadgeView?.text = "⚠ Đã ghi ($count) — Trợ năng chưa kết nối!"
+                Toast.makeText(
+                    this,
+                    "Hãy tắt rồi bật lại TapFlow trong Cài đặt Trợ năng để bấm xuyên qua game!",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@OverlayRecordCaptureView
+            }
+
+            // Fully detach capture overlay so SurfaceFlinger/InputDispatcher has ZERO window above the game!
+            forwardJob?.cancel()
+            forwardJob = serviceScope.launch {
+                isForwardingGesture = true
+                statusBadgeView?.visibility = View.INVISIBLE
+                detachRecordCapture()
+                try {
+                    // Wait 2 VSYNC frames + small buffer so InputDispatcher fully flushes window removal
+                    awaitNextFrame()
+                    awaitNextFrame()
+                    delay(45L)
+
+                    val succeeded = if (isSwipe) {
+                        val pts = if (rawPath.size >= 2) rawPath else listOf(sx to sy, ex to ey)
+                        liveService.performSwipe(pts, durationMs.coerceIn(100L, 1_800L))
+                    } else {
+                        liveService.performTap(sx, sy, durationMs.coerceIn(60L, 220L))
+                    }
+
+                    if (!succeeded && isActive) {
+                        // One quick retry if system cancelled the first dispatch
+                        delay(45L)
+                        val retryOk = if (isSwipe) {
                             val pts = if (rawPath.size >= 2) rawPath else listOf(sx to sy, ex to ey)
-                            liveService.performSwipe(pts, durationMs.coerceIn(90L, 1_800L))
+                            liveService.performSwipe(pts, durationMs.coerceIn(100L, 1_800L))
                         } else {
-                            liveService.performTap(sx, sy, durationMs.coerceIn(40L, 220L))
+                            liveService.performTap(sx, sy, durationMs.coerceIn(65L, 220L))
                         }
-                        delay(24L)
-                    } finally {
-                        if (isRecording && recordCaptureView != null) {
-                            setRecordCaptureTouchable(true)
+                        if (!retryOk) {
+                            Toast.makeText(
+                                this@FloatingOverlayService,
+                                "Game/hệ thống đã chặn lệnh chạm tự động tại vị trí này",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                        isForwardingGesture = false
+                    }
+
+                    // Give underlying app/game time to process ACTION_UP before restoring capture window
+                    delay(40L)
+                } finally {
+                    isForwardingGesture = false
+                    if (isRecording && recordCaptureView != null) {
+                        statusBadgeView?.text = "● ĐANG GHI ($count) — Thao tác bình thường"
+                        statusBadgeView?.visibility = View.VISIBLE
+                        attachRecordCapture()
                     }
                 }
             }
@@ -767,9 +851,9 @@ class FloatingOverlayService : Service() {
             applyCutoutMode(this)
         }
         recordCaptureView = capture
-        windowManager.addView(capture, params)
-        // Always keep floating control bar on top so Stop Recording is clickable
-        bringsControlBarToFront()
+        recordCaptureParams = params
+        isCaptureAttached = false
+        attachRecordCapture()
     }
 
     private fun stopFloatingRecording() {
@@ -777,10 +861,10 @@ class FloatingOverlayService : Service() {
         forwardJob = null
         isForwardingGesture = false
         isRecording = false
-        recordCaptureView?.let {
-            runCatching { windowManager.removeView(it) }
-        }
+        detachRecordCapture()
         recordCaptureView = null
+        recordCaptureParams = null
+        pathLineView?.visibility = View.VISIBLE
         hideStatusBadge()
         updateControlBarUi()
         rebuildTargetHandles()
@@ -1174,8 +1258,9 @@ class FloatingOverlayService : Service() {
         playbackJob?.cancel()
         dismissPopup()
         hideStatusBadge()
-        recordCaptureView?.let { runCatching { windowManager.removeView(it) } }
+        detachRecordCapture()
         recordCaptureView = null
+        recordCaptureParams = null
         clearAllHandles()
         pathLineView?.let { runCatching { windowManager.removeView(it) } }
         pathLineView = null
