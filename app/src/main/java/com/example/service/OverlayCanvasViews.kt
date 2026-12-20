@@ -145,41 +145,51 @@ class OverlayRecordCaptureView(
     private var hasCapturedAny = false
     private val screenLoc = IntArray(2)
 
+    var isForwarding: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(235, 249, 115, 22)
-        strokeWidth = 12f
+        color = Color.argb(230, 249, 115, 22)
+        strokeWidth = 10f
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(180, 249, 115, 22)
-        strokeWidth = 12f
+        color = Color.argb(170, 249, 115, 22)
+        strokeWidth = 8f
         style = Paint.Style.STROKE
     }
 
     private val bgPaint = Paint().apply {
-        color = Color.argb(46, 15, 23, 42)
+        color = Color.argb(14, 15, 23, 42)
     }
 
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 255, 178, 112)
+        color = Color.argb(215, 255, 178, 112)
         style = Paint.Style.FILL
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-        canvas.drawRect(6f, 6f, width - 6f, height - 6f, borderPaint)
+        if (!isForwarding) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+            canvas.drawRect(4f, 4f, width - 4f, height - 4f, borderPaint)
+        }
         canvas.drawPath(currentPath, strokePaint)
         currentPoints.firstOrNull()?.let { pt ->
             getLocationOnScreen(screenLoc)
-            canvas.drawCircle(pt.first - screenLoc[0], pt.second - screenLoc[1], 16f, dotPaint)
+            canvas.drawCircle(pt.first - screenLoc[0], pt.second - screenLoc[1], 14f, dotPaint)
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (isForwarding) return false
+
         getLocationOnScreen(screenLoc)
         val ox = screenLoc[0].toFloat()
         val oy = screenLoc[1].toFloat()
@@ -211,7 +221,7 @@ class OverlayRecordCaptureView(
                 return true
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
                 val now = System.currentTimeMillis()
                 val duration = (now - gestureStartTime).coerceIn(45L, 3_500L)
                 val delayFromPrev = if (hasCapturedAny) {
@@ -240,6 +250,13 @@ class OverlayRecordCaptureView(
                     delayFromPrev,
                     savedPath
                 )
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                currentPoints.clear()
+                currentPath.reset()
+                invalidate()
                 return true
             }
         }

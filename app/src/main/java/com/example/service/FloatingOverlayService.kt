@@ -60,7 +60,10 @@ class FloatingOverlayService : Service() {
 
     private var playButtonView: TextView? = null
     private var recordButtonView: TextView? = null
+    private var collapseButtonView: TextView? = null
     private var playLoopText: TextView? = null
+    private val secondaryBarViews = mutableListOf<View>()
+    private var isBarCollapsed = false
 
     private val overlaySteps = mutableListOf<OverlayStep>()
     private val handleViews = mutableMapOf<String, View>() // key = "${step.id}_start" or "${step.id}_end"
@@ -74,7 +77,9 @@ class FloatingOverlayService : Service() {
 
     private var isPlaying = false
     private var isRecording = false
+    private var isForwardingGesture = false
     private var playbackJob: Job? = null
+    private var forwardJob: Job? = null
 
     private var screenW = 1080
     private var screenH = 2400
@@ -322,24 +327,30 @@ class FloatingOverlayService : Service() {
         recordButtonView = recBtn
         container.addView(recBtn)
 
+        secondaryBarViews.clear()
+
         // Add Tap Button
-        container.addView(makeBarButton("+●", "#1E293B", "#22D3EE").apply {
+        val addTapBtn = makeBarButton("+●", "#1E293B", "#22D3EE").apply {
             setOnClickListener {
                 if (isPlaying || isRecording) return@setOnClickListener
                 addOverlayTap()
             }
-        })
+        }
+        secondaryBarViews.add(addTapBtn)
+        container.addView(addTapBtn)
 
         // Add Swipe Button
-        container.addView(makeBarButton("↗", "#1E293B", "#10B981").apply {
+        val addSwipeBtn = makeBarButton("↗", "#1E293B", "#10B981").apply {
             setOnClickListener {
                 if (isPlaying || isRecording) return@setOnClickListener
                 addOverlaySwipe()
             }
-        })
+        }
+        secondaryBarViews.add(addSwipeBtn)
+        container.addView(addSwipeBtn)
 
         // Remove Last Button
-        container.addView(makeBarButton("−", "#1E293B", "#CBD5E1").apply {
+        val removeBtn = makeBarButton("−", "#1E293B", "#CBD5E1").apply {
             setOnClickListener {
                 if (isPlaying || isRecording) return@setOnClickListener
                 if (overlaySteps.isNotEmpty()) {
@@ -347,30 +358,48 @@ class FloatingOverlayService : Service() {
                     rebuildTargetHandles()
                 }
             }
-        })
+        }
+        secondaryBarViews.add(removeBtn)
+        container.addView(removeBtn)
 
         // Quick Config Button
-        container.addView(makeBarButton("⚙", "#1E293B", "#E2E8F0").apply {
+        val configBtn = makeBarButton("⚙", "#1E293B", "#E2E8F0").apply {
             setOnClickListener {
                 if (isRecording) return@setOnClickListener
                 showQuickConfigPopup()
             }
-        })
+        }
+        secondaryBarViews.add(configBtn)
+        container.addView(configBtn)
 
         // Save Script Button
-        container.addView(makeBarButton("💾", "#1E293B", "#38BDF8").apply {
+        val saveBtn = makeBarButton("💾", "#1E293B", "#38BDF8").apply {
             setOnClickListener {
                 if (isRecording || isPlaying) return@setOnClickListener
                 saveOverlayStepsToDb()
             }
-        })
+        }
+        secondaryBarViews.add(saveBtn)
+        container.addView(saveBtn)
 
         // Close Overlay Button
-        container.addView(makeBarButton("✕", "#33EF4444", "#F87171").apply {
+        val closeBtn = makeBarButton("✕", "#33EF4444", "#F87171").apply {
             setOnClickListener {
                 stopSelf()
             }
-        })
+        }
+        secondaryBarViews.add(closeBtn)
+        container.addView(closeBtn)
+
+        // Collapse / Expand Button (always visible)
+        val collapseBtn = makeBarButton("▲", "#1E293B", "#94A3B8").apply {
+            setOnClickListener {
+                isBarCollapsed = !isBarCollapsed
+                updateControlBarUi()
+            }
+        }
+        collapseButtonView = collapseBtn
+        container.addView(collapseBtn)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -448,6 +477,20 @@ class FloatingOverlayService : Service() {
                 strokeHex = "#F97316",
                 radiusDp = 12
             )
+            // When collapsed, keep Stop Record visible only if currently recording
+            visibility = if (isBarCollapsed && !isRecording) View.GONE else View.VISIBLE
+        }
+        val secondaryVis = if (isBarCollapsed) View.GONE else View.VISIBLE
+        secondaryBarViews.forEach { it.visibility = secondaryVis }
+        collapseButtonView?.apply {
+            text = if (isBarCollapsed) "▼" else "▲"
+            contentDescription = if (isBarCollapsed) "Mở rộng thanh công cụ" else "Thu gọn thanh công cụ"
+        }
+        controlBarView?.let { bar ->
+            if (bar.isAttachedToWindow && ::controlBarParams.isInitialized) {
+                runCatching { windowManager.updateViewLayout(bar, controlBarParams) }
+            }
+            bar.requestLayout()
         }
     }
 
@@ -631,18 +674,41 @@ class FloatingOverlayService : Service() {
         rebuildTargetHandles()
     }
 
-    // --- RECORD OVER OTHER APPS ---
+    // --- RECORD OVER OTHER APPS (WITH REAL PASS-THROUGH!) ---
+
+    private fun setRecordCaptureTouchable(touchable: Boolean) {
+        val view = recordCaptureView ?: return
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        lp.flags = if (touchable) {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        view.isForwarding = !touchable
+        runCatching { windowManager.updateViewLayout(view, lp) }
+    }
 
     private fun startFloatingRecording() {
         if (isRecording) return
+        val accService = TapFlowAccessibilityService.instance
+        if (accService == null) {
+            Toast.makeText(
+                this,
+                "Bật Dịch vụ Trợ năng TapFlow để thao tác xuyên qua màn hình khi ghi!",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
         isRecording = true
         currentMode = AutomationMode.RECORD
         overlaySteps.clear()
         rebuildTargetHandles()
         updateControlBarUi()
-        showStatusBadge("● ĐANG GHI (0) — Chạm/vuốt rồi nhấn ■", "#EA580C")
+        showStatusBadge("● ĐANG GHI (0) — Thao tác bình thường", "#EA580C")
 
         val capture = OverlayRecordCaptureView(this) { isSwipe, sx, sy, ex, ey, durationMs, delayFromPrev, rawPath ->
+            if (isForwardingGesture) return@OverlayRecordCaptureView
+
             if (overlaySteps.isNotEmpty()) {
                 overlaySteps.last().delayAfterMs = delayFromPrev
             }
@@ -659,7 +725,33 @@ class FloatingOverlayService : Service() {
                     rawPath = rawPath
                 )
             )
-            statusBadgeView?.text = "● ĐANG GHI (${overlaySteps.size}) — Chạm/vuốt rồi nhấn ■"
+            statusBadgeView?.text = "● ĐANG GHI (${overlaySteps.size}) — Thao tác bình thường"
+
+            // Immediately forward the user's real touch/swipe through to the underlying app!
+            val liveService = TapFlowAccessibilityService.instance
+            if (liveService != null) {
+                forwardJob?.cancel()
+                forwardJob = serviceScope.launch {
+                    isForwardingGesture = true
+                    setRecordCaptureTouchable(false)
+                    try {
+                        // Give WindowManager a frame to drop touch interception so dispatchGesture hits the app underneath
+                        delay(28L)
+                        if (isSwipe) {
+                            val pts = if (rawPath.size >= 2) rawPath else listOf(sx to sy, ex to ey)
+                            liveService.performSwipe(pts, durationMs.coerceIn(90L, 1_800L))
+                        } else {
+                            liveService.performTap(sx, sy, durationMs.coerceIn(40L, 220L))
+                        }
+                        delay(24L)
+                    } finally {
+                        if (isRecording && recordCaptureView != null) {
+                            setRecordCaptureTouchable(true)
+                        }
+                        isForwardingGesture = false
+                    }
+                }
+            }
         }
 
         val params = WindowManager.LayoutParams(
@@ -681,6 +773,9 @@ class FloatingOverlayService : Service() {
     }
 
     private fun stopFloatingRecording() {
+        forwardJob?.cancel()
+        forwardJob = null
+        isForwardingGesture = false
         isRecording = false
         recordCaptureView?.let {
             runCatching { windowManager.removeView(it) }
@@ -1075,6 +1170,7 @@ class FloatingOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        forwardJob?.cancel()
         playbackJob?.cancel()
         dismissPopup()
         hideStatusBadge()
