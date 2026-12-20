@@ -23,10 +23,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
@@ -36,6 +41,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +66,7 @@ import com.example.R
 import com.example.data.model.AutomationMode
 import com.example.data.model.AutomationScript
 import com.example.data.model.SessionStats
+import com.example.ui.components.AccessibilityDisclosureDialog
 import com.example.ui.components.ModeBadgePill
 import com.example.ui.components.SafeModeInfoDialog
 import com.example.ui.components.accentColor
@@ -73,15 +80,36 @@ import com.example.ui.theme.MonoMetricStyle
 fun HomeScreen(
     scripts: List<AutomationScript>,
     stats: SessionStats,
-    onOpenMode: (AutomationMode, Boolean) -> Unit,
-    onOpenScript: (AutomationScript, Boolean) -> Unit,
+    hasOverlayPermission: Boolean,
+    isAccessibilityEnabled: Boolean,
+    isOverlayRunning: Boolean,
+    onRequestOverlayPermission: () -> Unit,
+    onRequestAccessibilityPermission: () -> Unit,
+    onStartOverlayMode: (AutomationMode, Boolean) -> Unit,
+    onStopOverlay: () -> Unit,
+    onOpenInAppSandbox: (AutomationMode) -> Unit,
+    onRunScriptOverlay: (AutomationScript) -> Unit,
+    onEditScript: (AutomationScript) -> Unit,
     onViewAllScripts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showSafeDialog by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
 
-    if (showSafeDialog) {
-        SafeModeInfoDialog(onDismiss = { showSafeDialog = false })
+    val allPermissionsGranted = hasOverlayPermission && isAccessibilityEnabled
+
+    if (showInfoDialog) {
+        SafeModeInfoDialog(onDismiss = { showInfoDialog = false })
+    }
+
+    if (showAccessibilityDisclosure) {
+        AccessibilityDisclosureDialog(
+            onConfirm = {
+                showAccessibilityDisclosure = false
+                onRequestAccessibilityPermission()
+            },
+            onDismiss = { showAccessibilityDisclosure = false }
+        )
     }
 
     Box(
@@ -93,7 +121,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Top Header
             item {
@@ -127,7 +155,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
-                                text = "Tự động chạm & ghi thao tác",
+                                text = "Auto click nổi trên ứng dụng khác",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -135,27 +163,128 @@ fun HomeScreen(
                     }
 
                     Surface(
-                        onClick = { showSafeDialog = true },
+                        onClick = { showInfoDialog = true },
                         shape = RoundedCornerShape(99.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)),
-                        modifier = Modifier.testTag("safe_mode_badge")
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("info_badge")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = "Chế độ an toàn",
-                                tint = MaterialTheme.colorScheme.secondary,
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "Hướng dẫn quyền",
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "An toàn",
+                                text = "Hướng dẫn",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Permissions & Live Overlay Control Card
+            item {
+                if (allPermissionsGranted) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isOverlayRunning) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isOverlayRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (isOverlayRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = if (isOverlayRunning) "Thanh nổi đang bật" else "Đã sẵn sàng chạy nổi",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (isOverlayRunning) {
+                                            "Chuyển sang app khác và nhấn ▶ trên thanh nổi"
+                                        } else {
+                                            "Chọn chế độ bên dưới để hiện thanh điều khiển nổi"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (isOverlayRunning) {
+                                Button(
+                                    onClick = onStopOverlay,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.testTag("stop_overlay_button")
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Tắt")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Cấp 2 quyền để nổi lên ứng dụng khác",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            PermissionStepRow(
+                                icon = Icons.Rounded.Layers,
+                                title = "1. Hiển thị trên ứng dụng khác",
+                                granted = hasOverlayPermission,
+                                onEnable = onRequestOverlayPermission
+                            )
+                            PermissionStepRow(
+                                icon = Icons.Rounded.AccessibilityNew,
+                                title = "2. Dịch vụ Trợ năng (TapFlow)",
+                                granted = isAccessibilityEnabled,
+                                onEnable = { showAccessibilityDisclosure = true }
                             )
                         }
                     }
@@ -169,7 +298,7 @@ fun HomeScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(184.dp)
+                        .height(172.dp)
                         .testTag("hero_banner_card")
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -195,30 +324,18 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(20.dp),
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth(0.76f)) {
-                                Surface(
-                                    color = ModeRecordColor.copy(alpha = 0.22f),
-                                    shape = RoundedCornerShape(99.dp)
-                                ) {
-                                    Text(
-                                        text = "MỚI • GHI CỬ CHỈ THỰC TẾ",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFFFFB270),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
+                            Column(modifier = Modifier.fillMaxWidth(0.78f)) {
                                 Text(
-                                    text = "Chạm, vuốt & phát lại cực mượt",
+                                    text = "Ghi thao tác nổi & phát lại ngay",
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White,
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Ghi lại thao tác tay rồi phát lại với tốc độ tùy chỉnh ngay trên bàn thử nghiệm.",
+                                    text = "Mở thanh điều khiển nổi trên game/app khác, kéo mục tiêu hoặc ghi lại cú chạm & vuốt thật.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFD1DCE8),
                                     maxLines = 2,
@@ -226,9 +343,17 @@ fun HomeScreen(
                                 )
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = { onOpenMode(AutomationMode.RECORD, true) },
+                                    onClick = {
+                                        if (!hasOverlayPermission) {
+                                            onRequestOverlayPermission()
+                                        } else if (!isAccessibilityEnabled) {
+                                            showAccessibilityDisclosure = true
+                                        } else {
+                                            onStartOverlayMode(AutomationMode.RECORD, true)
+                                        }
+                                    },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ModeRecordColor,
                                         contentColor = Color.White
@@ -243,7 +368,7 @@ fun HomeScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Ghi ngay", style = MaterialTheme.typography.labelLarge)
+                                    Text("Mở thanh ghi nổi", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -253,15 +378,34 @@ fun HomeScreen(
 
             // Section Title
             item {
-                Text(
-                    text = "Chọn chế độ tự động",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Bật thanh nổi theo chế độ",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    TextButton(onClick = { onOpenInAppSandbox(AutomationMode.MULTI) }) {
+                        Text("Thử trong app", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
 
-            // 2x2 Bento Mode Grid
+            // 2x2 Bento Mode Grid (Launches Floating Overlay directly!)
             item {
+                val launchMode: (AutomationMode) -> Unit = { mode ->
+                    if (!hasOverlayPermission) {
+                        onRequestOverlayPermission()
+                    } else if (!isAccessibilityEnabled) {
+                        showAccessibilityDisclosure = true
+                    } else {
+                        onStartOverlayMode(mode, mode == AutomationMode.RECORD)
+                    }
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -269,8 +413,8 @@ fun HomeScreen(
                     ) {
                         ModeCard(
                             mode = AutomationMode.SINGLE,
-                            tag = "Cơ bản",
-                            onClick = { onOpenMode(AutomationMode.SINGLE, false) },
+                            tag = "Nổi ngay",
+                            onClick = { launchMode(AutomationMode.SINGLE) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("mode_card_single")
@@ -278,7 +422,7 @@ fun HomeScreen(
                         ModeCard(
                             mode = AutomationMode.MULTI,
                             tag = "Phổ biến",
-                            onClick = { onOpenMode(AutomationMode.MULTI, false) },
+                            onClick = { launchMode(AutomationMode.MULTI) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("mode_card_multi")
@@ -290,16 +434,16 @@ fun HomeScreen(
                     ) {
                         ModeCard(
                             mode = AutomationMode.SWIPE,
-                            tag = "Cuộn trang",
-                            onClick = { onOpenMode(AutomationMode.SWIPE, false) },
+                            tag = "Cuộn app",
+                            onClick = { launchMode(AutomationMode.SWIPE) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("mode_card_swipe")
                         )
                         ModeCard(
                             mode = AutomationMode.RECORD,
-                            tag = "Thông minh",
-                            onClick = { onOpenMode(AutomationMode.RECORD, false) },
+                            tag = "Ghi macro",
+                            onClick = { launchMode(AutomationMode.RECORD) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("mode_card_record")
@@ -378,7 +522,7 @@ fun HomeScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenMode(AutomationMode.MULTI, false) }
+                            .clickable { onOpenInAppSandbox(AutomationMode.MULTI) }
                     ) {
                         Row(
                             modifier = Modifier.padding(16.dp),
@@ -392,21 +536,21 @@ fun HomeScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
+                                        imageVector = Icons.Rounded.OpenInNew,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Tạo kịch bản đầu tiên",
+                                    text = "Chưa có kịch bản đã lưu",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Chọn bất kỳ chế độ nào ở trên, kéo thả mục tiêu và nhấn Lưu.",
+                                    text = "Nhấn biểu tượng 💾 trên thanh nổi sau khi đặt điểm hoặc ghi thao tác để lưu lại.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -418,14 +562,75 @@ fun HomeScreen(
                 items(scripts.take(3), key = { it.id }) { script ->
                     RecentScriptRow(
                         script = script,
-                        onOpen = { onOpenScript(script, false) },
-                        onPlayNow = { onOpenScript(script, true) }
+                        onOpen = { onEditScript(script) },
+                        onPlayNow = {
+                            if (!hasOverlayPermission) {
+                                onRequestOverlayPermission()
+                            } else if (!isAccessibilityEnabled) {
+                                showAccessibilityDisclosure = true
+                            } else {
+                                onRunScriptOverlay(script)
+                            }
+                        }
                     )
                 }
             }
 
             item {
                 Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionStepRow(
+    icon: ImageVector,
+    title: String,
+    granted: Boolean,
+    onEnable: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        ) {
+            Icon(
+                imageVector = if (granted) Icons.Rounded.CheckCircle else icon,
+                contentDescription = null,
+                tint = if (granted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        if (granted) {
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = "Đã bật",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        } else {
+            OutlinedButton(
+                onClick = onEnable,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Bật ngay", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -600,7 +805,7 @@ private fun RecentScriptRow(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Chạy ngay ${script.name}",
+                        contentDescription = "Chạy nổi ${script.name}",
                         tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(24.dp)
                     )

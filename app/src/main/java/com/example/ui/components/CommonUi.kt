@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -109,6 +111,59 @@ fun ModeBadgePill(
 }
 
 @Composable
+fun AccessibilityDisclosureDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.AccessibilityNew,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Bật Dịch vụ Trợ năng cho TapFlow",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "TapFlow sử dụng API AccessibilityService để thực hiện các thao tác chạm và vuốt tự động nổi lên trên các ứng dụng khác theo đúng kịch bản bạn cài đặt.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SafePointRow("Không đọc hay thu thập nội dung màn hình của app khác")
+                SafePointRow("Không gửi dữ liệu cá nhân ra ngoài thiết bị")
+                SafePointRow("Chỉ thực thi khi bạn nhấn nút Phát trên thanh nổi")
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Trong màn hình tiếp theo, chọn \"Dịch vụ đã cài đặt\" (Installed apps) → \"TapFlow\" → gạt Bật.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text("Mở Cài đặt")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Để sau")
+            }
+        }
+    )
+}
+
+@Composable
 fun SafeModeInfoDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -122,24 +177,23 @@ fun SafeModeInfoDialog(onDismiss: () -> Unit) {
         },
         title = {
             Text(
-                text = "Chế độ an toàn trong ứng dụng",
+                text = "Cách hoạt động của TapFlow",
                 style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "TapFlow hoạt động hoàn toàn an toàn bên trong bàn điều khiển của ứng dụng:",
+                    text = "Để nổi thanh điều khiển và auto click trên ứng dụng khác, TapFlow cần 2 quyền Android:",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                SafePointRow("Không yêu cầu quyền Trợ năng (Accessibility Service)")
-                SafePointRow("Không yêu cầu quyền vẽ đè màn hình khác")
-                SafePointRow("Toàn bộ kịch bản được lưu cục bộ ngay trên thiết bị")
+                SafePointRow("Hiển thị trên ứng dụng khác: tạo thanh điều khiển & điểm chạm nổi")
+                SafePointRow("Dịch vụ Trợ năng (Accessibility): gửi lệnh chạm/vuốt thật qua hệ điều hành")
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Bạn có thể thiết kế chuỗi điểm chạm, ghi lại cử chỉ tay thật, kiểm tra tốc độ CPS với bảng mục tiêu thử nghiệm và lưu trữ không giới hạn.",
+                    text = "Toàn bộ kịch bản được lưu cục bộ trên máy và ứng dụng không đọc dữ liệu màn hình của app khác.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

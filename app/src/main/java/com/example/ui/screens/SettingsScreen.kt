@@ -217,13 +217,13 @@ fun SettingsScreen(
                         )
                         Column {
                             Text(
-                                text = "Chế độ an toàn & quyền riêng tư",
+                                text = "Quyền hệ thống & quyền riêng tư",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "TapFlow vận hành hoàn toàn trong ứng dụng, không yêu cầu quyền Trợ năng (Accessibility Service), không vẽ đè màn hình hệ thống và lưu kịch bản cục bộ trên thiết bị.",
+                                text = "TapFlow dùng quyền Hiển thị trên ứng dụng khác và Dịch vụ Trợ năng chỉ để hiện thanh điều khiển nổi và gửi thao tác chạm/vuốt do bạn cấu hình. Ứng dụng không đọc nội dung màn hình của app khác.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                             )

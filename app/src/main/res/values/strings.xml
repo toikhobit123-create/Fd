@@ -32,4 +32,8 @@
     <string name="empty_scripts_title">Chưa có kịch bản nào</string>
     <string name="empty_scripts_desc">Tạo chuỗi điểm chạm hoặc ghi lại thao tác thực tế để lưu và tái sử dụng bất cứ lúc nào.</string>
     <string name="empty_scripts_cta">Ghi thao tác ngay</string>
+    <string name="accessibility_service_description">TapFlow chỉ sử dụng dịch vụ Trợ năng để thực hiện các thao tác chạm và vuốt tự động do bạn cấu hình trên màn hình. Ứng dụng không đọc hay thu thập nội dung từ các ứng dụng khác.</string>
+    <string name="overlay_notification_channel">Thanh điều khiển nổi TapFlow</string>
+    <string name="overlay_notification_title">TapFlow đang chạy nền</string>
+    <string name="overlay_notification_text">Chạm để mở ứng dụng hoặc dừng thanh điều khiển nổi.</string>
 </resources>

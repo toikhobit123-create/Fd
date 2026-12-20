@@ -1,9 +1,13 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,14 +42,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AutomationMode
+import com.example.data.model.AutomationScript
+import com.example.data.model.StudioStatus
+import com.example.service.FloatingOverlayService
+import com.example.service.OverlayBridge
+import com.example.service.PermissionUtils
+import com.example.service.TapFlowAccessibilityService
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -63,7 +78,10 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
             TapFlowTheme(themeMode = settings.themeMode) {
-                TapFlowAppRoot(viewModel = viewModel)
+                TapFlowAppRoot(
+                    viewModel = viewModel,
+                    onMoveToBackground = { moveTaskToBack(true) }
+                )
             }
         }
     }
@@ -102,7 +120,11 @@ private val mainDestinations = listOf(
 )
 
 @Composable
-private fun TapFlowAppRoot(viewModel: TapFlowViewModel) {
+private fun TapFlowAppRoot(
+    viewModel: TapFlowViewModel,
+    onMoveToBackground: () -> Unit,
+) {
+    val context = LocalContext.current
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val scripts by viewModel.scripts.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -110,6 +132,46 @@ private fun TapFlowAppRoot(viewModel: TapFlowViewModel) {
     val selectedFilter by viewModel.selectedScriptFilter.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val isOverlayRunning by OverlayBridge.isOverlayRunning.collectAsStateWithLifecycle()
+    val isAccConnected by TapFlowAccessibilityService.isConnected.collectAsStateWithLifecycle()
+
+    var hasOverlayPermission by remember { mutableStateOf(PermissionUtils.hasOverlayPermission(context)) }
+    var isAccessibilityEnabled by remember { mutableStateOf(PermissionUtils.isAccessibilityEnabled(context)) }
+
+    // Keep live permission state updated whenever returning from Android Settings
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasOverlayPermission = PermissionUtils.hasOverlayPermission(context)
+        isAccessibilityEnabled = PermissionUtils.isAccessibilityEnabled(context)
+    }
+
+    LaunchedEffect(isAccConnected) {
+        isAccessibilityEnabled = isAccConnected || PermissionUtils.isAccessibilityEnabled(context)
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Overlay runs regardless; notification is optional visibility */ }
+
+    val startFloatingOverlay: (AutomationMode, AutomationScript?, Boolean) -> Unit = { mode, script, autoRec ->
+        if (!PermissionUtils.hasOverlayPermission(context)) {
+            PermissionUtils.openOverlaySettings(context)
+        } else if (!PermissionUtils.isAccessibilityEnabled(context)) {
+            viewModel.showToast("Vui lòng bật Dịch vụ Trợ năng cho TapFlow")
+            PermissionUtils.openAccessibilitySettings(context)
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            FloatingOverlayService.start(
+                context = context,
+                mode = mode,
+                script = script,
+                autoRecord = autoRec
+            )
+            viewModel.showToast("Đã bật thanh nổi! Hãy chuyển sang ứng dụng bạn muốn auto click.")
+            onMoveToBackground()
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -186,11 +248,29 @@ private fun TapFlowAppRoot(viewModel: TapFlowViewModel) {
                             MainTab.HOME -> HomeScreen(
                                 scripts = scripts,
                                 stats = stats,
-                                onOpenMode = { mode, autoRec ->
-                                    viewModel.openModeInStudio(mode, autoRec)
+                                hasOverlayPermission = hasOverlayPermission,
+                                isAccessibilityEnabled = isAccessibilityEnabled,
+                                isOverlayRunning = isOverlayRunning,
+                                onRequestOverlayPermission = {
+                                    PermissionUtils.openOverlaySettings(context)
                                 },
-                                onOpenScript = { script, autoStart ->
-                                    viewModel.openScriptInStudio(script, autoStart)
+                                onRequestAccessibilityPermission = {
+                                    PermissionUtils.openAccessibilitySettings(context)
+                                },
+                                onStartOverlayMode = { mode, autoRec ->
+                                    startFloatingOverlay(mode, null, autoRec)
+                                },
+                                onStopOverlay = {
+                                    FloatingOverlayService.stop(context)
+                                },
+                                onOpenInAppSandbox = { mode ->
+                                    viewModel.openModeInStudio(mode, mode == AutomationMode.RECORD)
+                                },
+                                onRunScriptOverlay = { script ->
+                                    startFloatingOverlay(script.mode, script, false)
+                                },
+                                onEditScript = { script ->
+                                    viewModel.openScriptInStudio(script, false)
                                 },
                                 onViewAllScripts = {
                                     viewModel.selectTab(MainTab.SCRIPTS)
@@ -202,13 +282,17 @@ private fun TapFlowAppRoot(viewModel: TapFlowViewModel) {
                                 selectedFilter = selectedFilter,
                                 onSelectFilter = viewModel::selectScriptFilter,
                                 onOpenScript = { script, autoStart ->
-                                    viewModel.openScriptInStudio(script, autoStart)
+                                    if (autoStart) {
+                                        startFloatingOverlay(script.mode, script, false)
+                                    } else {
+                                        viewModel.openScriptInStudio(script, false)
+                                    }
                                 },
                                 onDuplicateScript = viewModel::duplicateScript,
                                 onDeleteScript = viewModel::deleteScript,
                                 onRenameScript = viewModel::renameScript,
                                 onCreateRecord = {
-                                    viewModel.openModeInStudio(AutomationMode.RECORD, true)
+                                    startFloatingOverlay(AutomationMode.RECORD, null, true)
                                 }
                             )
 
@@ -230,7 +314,7 @@ private fun TapFlowAppRoot(viewModel: TapFlowViewModel) {
             }
         }
 
-        // Full-Screen Interactive Studio Overlay
+        // Full-Screen Interactive In-App Sandbox / Script Editor Overlay
         AnimatedVisibility(
             visible = studioState.isOpen,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it / 12 }),
@@ -241,8 +325,8 @@ private fun TapFlowAppRoot(viewModel: TapFlowViewModel) {
                 settings = settings,
                 onClose = viewModel::closeStudio,
                 onTogglePlayback = { tickHaptic ->
-                    if (studioState.status == com.example.data.model.StudioStatus.PLAYING ||
-                        studioState.status == com.example.data.model.StudioStatus.COUNTDOWN
+                    if (studioState.status == StudioStatus.PLAYING ||
+                        studioState.status == StudioStatus.COUNTDOWN
                     ) {
                         viewModel.togglePlayback()
                     } else {
