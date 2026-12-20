@@ -1,0 +1,6 @@
+{
+  "name": "TapFlow",
+  "description": "Ứng dụng tự động chạm và ghi lại thao tác trực quan với các chế độ 1 điểm, đa điểm, vuốt tự động và phát lại cử chỉ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

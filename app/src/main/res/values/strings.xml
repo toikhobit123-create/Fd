@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">TapFlow</string>
+    <string name="nav_home">Trang chủ</string>
+    <string name="nav_scripts">Kịch bản</string>
+    <string name="nav_settings">Cài đặt</string>
+    <string name="safe_mode_badge">Chế độ an toàn</string>
+    <string name="safe_mode_title">Tự động chạm an toàn trong ứng dụng</string>
+    <string name="safe_mode_desc">Tất cả thao tác chạm, vuốt và ghi cử chỉ hoạt động trực tiếp trên bàn điều khiển TapFlow — không yêu cầu quyền Trợ năng (Accessibility) hay quyền vẽ đè màn hình.</string>
+    <string name="mode_single">1 Điểm chạm</string>
+    <string name="mode_single_desc">Lặp lại cú chạm tại 1 vị trí tùy chỉnh tốc độ cao</string>
+    <string name="mode_multi">Đa điểm chạm</string>
+    <string name="mode_multi_desc">Đặt chuỗi nhiều điểm theo thứ tự &amp; độ trễ riêng</string>
+    <string name="mode_swipe">Vuốt tự động</string>
+    <string name="mode_swipe_desc">Tạo đường vuốt mượt mà từ A đến B</string>
+    <string name="mode_record">Ghi &amp; Phát lại</string>
+    <string name="mode_record_desc">Ghi lại thao tác tay thật rồi phát lại chuẩn xác</string>
+    <string name="action_start">Bắt đầu</string>
+    <string name="action_stop">Dừng</string>
+    <string name="action_record">Ghi</string>
+    <string name="action_stop_record">Dừng ghi</string>
+    <string name="action_save">Lưu kịch bản</string>
+    <string name="action_clear">Xóa hết</string>
+    <string name="action_add_tap">Thêm điểm</string>
+    <string name="action_add_swipe">Thêm vuốt</string>
+    <string name="action_close">Đóng</string>
+    <string name="action_cancel">Hủy</string>
+    <string name="action_confirm">Xác nhận</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_run_now">Chạy ngay</string>
+    <string name="action_duplicate">Nhân bản</string>
+    <string name="action_back">Quay lại</string>
+    <string name="empty_scripts_title">Chưa có kịch bản nào</string>
+    <string name="empty_scripts_desc">Tạo chuỗi điểm chạm hoặc ghi lại thao tác thực tế để lưu và tái sử dụng bất cứ lúc nào.</string>
+    <string name="empty_scripts_cta">Ghi thao tác ngay</string>
+</resources>
